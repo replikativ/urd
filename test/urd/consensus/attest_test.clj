@@ -1,5 +1,5 @@
 (ns urd.consensus.attest-test
-  "Real Ed25519 attestations, and what they refuse.
+  "Real composite attestations, and what they refuse.
 
   Every other attestation test in this repository runs against
   `test-attestations`, which is a hash anyone can recompute. Those tests prove
@@ -55,7 +55,7 @@
               to its author"
       (is (true? (verify-vote :v1 payload att))))
     (testing "and it is a real signature, not a digest of public inputs"
-      (is (= 64 (count att))))))
+      (is (= 3373 (count att))))))
 
 (deftest an-attestation-is-bound-to-its-height
   (testing "THE property this change bought. Round-robin used to sign a bare
@@ -167,7 +167,7 @@
                                         :votes votes})
               checked (<!! (attest/verify-certificate cert (public-keys kr)))]
           (is (= #{:v1 :v2} (set (keys votes))))
-          (is (every? #(= 64 (count %)) (vals votes)))
+          (is (every? #(= 3373 (count %)) (vals votes)))
           (is (= #{:v1 :v2} (:voters checked))
               "both signatures verify against the keys, off the algorithm")
           (is (not (:valid? checked))

@@ -213,6 +213,11 @@
 
 (declare vote-payload)
 
+(defn- attestation-payload [kind h r vid]
+  (if (= :prevote kind)
+    [:urd/tendermint-prevote h r vid]
+    (vote-payload h r vid)))
+
 (defn- sign-and-broadcast
   "Sign a message, put it behind the durability barrier, and gate its broadcast
   on the write landing.
@@ -232,9 +237,9 @@
                      "; last signed " (:last-signed st)))
       (let [token [:signed (:write-seq st)]
             msg (cond-> msg
-                  (and (= :precommit (:type msg)) (:sign-vote st))
+                  (and (#{:prevote :precommit} (:type msg)) (:sign-vote st))
                   (assoc :att ((:sign-vote st) (:id st)
-                                               (vote-payload (:height msg) (:round msg) (:value-id msg)))))]
+                                               (attestation-payload (:type msg) (:height msg) (:round msg) (:value-id msg)))))]
         (-> st
             (assoc :last-signed candidate)
             (update :write-seq inc)
@@ -337,20 +342,23 @@
 
 (def ^:private vote-kinds {:prevote :prevotes :precommit :precommits})
 
-(defn- record-vote [st kind msg]
+(defn- verifies-attestation? [verify-vote kind voter h r vid att]
+  (try
+    (true? (verify-vote voter (attestation-payload kind h r vid) att))
+    (catch #?(:clj Exception :cljs :default) _ false)))
+
+(defn- record-vote [st kind {:keys [height round from value-id att] :as msg}]
   (let [bucket (vote-kinds kind)
-        r (:round msg)
-        from (:from msg)
-        existing (get-in st [bucket r from])]
+        existing (get-in st [bucket round from])
+        verify-vote (:verify-vote st)]
     (cond
-      (nil? existing) (assoc-in st [bucket r from] msg)
+      ;; Re-signing the same vote may produce different signature bytes.
+      (and existing (= (:value-id existing) value-id)) st
 
-      ;; Same value: a duplicate. NOT compared by signature bytes -- see the
-      ;; namespace docstring; a remote signer may legitimately produce two
-      ;; different signatures over the same vote.
-      (= (:value-id existing) (:value-id msg)) st
+      (and verify-vote (not (verifies-attestation? verify-vote kind from height round value-id att))) st
 
-      :else (report-conflict st from kind r existing msg))))
+      (nil? existing) (assoc-in st [bucket round from] msg)
+      :else (report-conflict st from kind round existing msg))))
 
 (defn- record-proposal [st msg]
   (let [r (:round msg)
@@ -609,12 +617,10 @@
   author the relayer's signature does not cover, and is refused -- correctly,
   since otherwise any peer could invent votes for anyone.
 
-  Making relay work needs prevotes to carry their own attestation, the way
-  precommits already do when a scheme is configured and the way round-robin's
-  `record-vote` requires of every vote it accepts. That is a real gap and it is
-  recorded as one; it is not this fix, because widening the window closes the
-  measured halt on its own whenever the original prevoters are still up, which
-  is the fault-free case the reproduction used."
+  The configured vote attestations authenticate the original voter, but
+  ingest still requires the envelope to come from that voter. Relaying a
+  prevote would require an explicit path that validates the attestation before
+  accepting it under its original author's name."
   [st]
   (let [me (:id st)
         floor (max 0 (dec (:round st)))
@@ -937,8 +943,8 @@
 (declare corroborated? decide valid-certificate?)
 
 (defn- record-catchup
-  "Note a peer's claim about a height we have not reached, and adopt it once
-  enough peers agree. See `corroborated?` for why f+1 is the threshold."
+  "Adopt a verified commit certificate. A simulation without a configured
+  vote verifier may instead use f+1 corroborating claims."
   [st from {:keys [height decision cert]}]
   (if (or (not= height (:height st))
           (contains? (:decisions st) height)
@@ -956,7 +962,7 @@
                                " on a verified commit certificate"))
           (assoc-in [:certificates height] cert)
           (decide (:round st) decision))
-      (not (contains? (set (:validators st)) from)) st
+      (or (:verify-vote st) (not (contains? (set (:validators st)) from))) st
 
       :else
       (let [st (assoc-in st [:catchup-claims height from] decision)]
@@ -1071,9 +1077,7 @@
               good (->> (:votes cert)
                         (keep (fn [[voter att]]
                                 (when (and (contains? vset voter)
-                                           (try (true? ((:verify-vote st) voter
-                                                                          (vote-payload h r vid) att))
-                                                (catch #?(:clj Exception :cljs :default) _ false)))
+                                           (verifies-attestation? (:verify-vote st) :precommit voter h r vid att))
                                   {:from voter})))
                         vec)]
           (true? (node/quorum? (:membership st) st good (constantly true)))))))
@@ -1663,6 +1667,10 @@
      :height-aware-validation? true})
 
   (init [_ config]
+    (let [{:keys [sign-vote verify-vote]} config]
+      (when-not (or (and (nil? sign-vote) (nil? verify-vote))
+                    (and (ifn? sign-vote) (ifn? verify-vote)))
+        (throw (ex-info "Configure both Tendermint vote signing and verification" {}))))
     (let [cfg (assoc-in (merge default-config config) [:restored :durable]
                         (restored-boundary (:restored config)))
           ;; The DURABLE set wins over the configured one.

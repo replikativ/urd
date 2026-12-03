@@ -164,15 +164,18 @@
     supervisor - superv.async supervisor
     peer-id - UUID for this peer
     port - Port to listen on (e.g., 47291)
+    :bind-address - listener address, e.g. 127.0.0.1 behind a same-host proxy
 
   Returns:
     Channel yielding KabelNetwork instance"
-  [supervisor peer-id port]
+  [supervisor peer-id port & [{:keys [bind-address]}]]
   (go-try- supervisor
            (let [url (str "ws://localhost:" port)
 
           ;; Create HTTP handler for WebSocket upgrades
-                 handler (http-kit/create-http-kit-handler! supervisor url peer-id)
+                 handler (http-kit/create-http-kit-handler!
+                          supervisor url peer-id (atom {}) (atom {})
+                          (when bind-address {:server-opts {:ip bind-address}}))
 
           ;; Create server peer with pubsub middleware
                  server-peer (peer/server-peer

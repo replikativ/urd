@@ -39,7 +39,7 @@
 
   ## Canonical CBOR, so a certificate is checkable off-platform
 
-  An attestation covers `(wire/signing-bytes {:kind :urd/vote ...})` -- the same
+  An attestation covers `(wire/signing-bytes {:kind :urd/vote-v2 ...})` -- the same
   RFC 8949 encoding a transaction signature covers, for the same reason: a
   light client that wants to check that height H was really decided should not
   have to be written in Clojure to do it. `doc/interop/verify_certificate.py` verifies one.
@@ -49,32 +49,11 @@
   but a security property that holds by accident of field naming is one field
   rename away from not holding.
 
-  ## Signing is synchronous here, and that is checked rather than assumed
-
-  `geheimnis` returns channels on both platforms because ClojureScript's Web
-  Crypto is promise-based. The `sign-vote`/`verify-vote` seam is synchronous and
-  sits inside pure state-machine transitions, so it cannot await anything.
-
-  On the JVM this is a non-problem: `geheimnis` computes eagerly and puts the
-  result on a buffered channel before returning it, so the value is already
-  there. Rather than assume that, `now!` uses `poll!` -- which never parks --
-  and throws if the channel is not ready. If geheimnis ever becomes genuinely
-  asynchronous on the JVM, this fails loudly at the first vote instead of
-  deadlocking a consensus round inside a go block.
-
-  On ClojureScript there is no synchronous path at all: Web Crypto is
-  promise-only and the `@noble/ed25519` fallback that `geheimnis/set-fallback!`
-  takes is used through `verifyAsync`. So `attestations` refuses to build under
-  ClojureScript rather than quietly returning something weaker. That is not a
-  portability gap being papered over -- validators run on the JVM, and the part
-  a browser or Node client actually needs is `verify-certificate`, which is
-  asynchronous, portable, and tested under both runners.
-
-  Making this seam portable means a synchronous Ed25519 verify for
-  ClojureScript, which noble can do when handed a synchronous SHA-512. That is
-  an upstream change to geheimnis and is recorded in the backlog."
-  (:require [clojure.core.async :as a :refer [go <!]]
-            [org.replikativ.geheimnis.sign :as sign]
+  Validators use synchronous JVM signing and verification during state-machine
+  transitions. Light clients use the asynchronous verify-certificate API on
+  either platform. Every production vote uses RFC 10073 ML-DSA-65 + Ed25519."
+  (:require [clojure.core.async :refer [go <!]]
+            [org.replikativ.geheimnis.composite-sign :as sign]
             [urd.consensus.node :as node]
             [urd.wire :as wire]))
 
@@ -91,45 +70,26 @@
   see the namespace docstring on what a payload that omits the height buys an
   attacker."
   [chain voter payload]
-  (wire/signing-bytes {:kind :urd/vote :chain chain :voter voter :payload payload}))
+  (wire/signing-bytes {:kind :urd/vote-v2 :chain chain :voter voter :payload payload}))
 
 ;; ============================================================
 ;; The synchronous seam
 ;; ============================================================
 
-#?(:clj
-   (defn- now!
-     "The value on `ch`, which must ALREADY be there.
-
-     `poll!` rather than `<!!`: a blocking take inside a go block starves
-     core.async's dispatch pool, and these run inside pure transitions that the
-     runtime calls from exactly there. `poll!` cannot park, so the worst case is
-     this exception rather than a consensus round that never returns.
-
-     A nil poll means geheimnis stopped resolving eagerly on the JVM. That is a
-     real possibility worth naming in the message, because the symptom
-     otherwise -- votes that fail to sign, at one validator, under load -- is
-     nothing like the cause."
-     [ch what]
-     (let [v (a/poll! ch)]
-       (cond
-         (nil? v)
-         (throw (ex-info (str "geheimnis did not resolve " what " synchronously. "
-                              "The attestation seam is synchronous because it runs "
-                              "inside pure state-machine transitions; see "
-                              "urd.consensus.attest.")
-                         {:op what}))
-         ;; superv's convention: a malformed key or signature is PUT on the
-         ;; channel rather than thrown. `urd.consensus.auth/try-verify` records
-         ;; what accepting a truthy exception costs -- every malformed
-         ;; signature verifies, and `:sig ""` authenticates as anyone.
-         (instance? #?(:clj Throwable :cljs js/Error) v)
-         (throw (ex-info (str "geheimnis failed to " what) {:op what} v))
-
-         :else v))))
+(defn voter-verifier
+  "Verify hybrid votes against a lookup of trusted composite public keys."
+  [chain public-keys]
+  #?(:clj
+     (fn [voter payload signature]
+       (boolean
+        (when-let [public-key (get public-keys voter)]
+          (try
+            (sign/verify-sync public-key (vote-bytes chain voter payload) signature)
+            (catch Exception _ false)))))
+     :cljs (throw (ex-info "Use verify-certificate on ClojureScript" {}))))
 
 (defn attestations
-  "A real Ed25519 attestation scheme: `{:sign-vote :verify-vote}`.
+  "The mandatory production composite attestation scheme: `{:sign-vote :verify-vote}`.
 
   Config:
 
@@ -137,8 +97,8 @@
                   signed on a testnet is a valid vote on mainnet, which is the
                   same argument `urd.consensus.auth` makes about messages.
     :peer-id      who we are. We can only sign as ourselves.
-    :private-key  32-byte Ed25519 seed
-    :public-keys  `{voter 32-byte-public-key}` for every validator we will
+    :private-key  64-byte composite private key
+    :public-keys  `{voter 1984-byte-composite-public-key}` for every validator we will
                   believe a vote from
 
   Drop-in for any algorithm's `test-attestations`. Throws on a partial config
@@ -154,7 +114,7 @@
   #?(:cljs
      (throw (ex-info (str "urd.consensus.attest/attestations is JVM-only: the "
                           "sign/verify seam is synchronous and ClojureScript "
-                          "has no synchronous Ed25519. Use verify-certificate, "
+                          "requires synchronous composite signatures. Use verify-certificate, "
                           "which is asynchronous and portable.")
                      {:platform :cljs
                       :chain chain :peer-id peer-id}))
@@ -167,6 +127,12 @@
                                                   :private-key private-key
                                                   :public-keys public-keys} %)
                                            [:chain :peer-id :private-key :public-keys])})))
+       (when-not (and (bytes? private-key) (= sign/private-key-size (alength ^bytes private-key))
+                      (every? (fn [[_ public-key]]
+                                (and (bytes? public-key)
+                                     (= sign/public-key-size (alength ^bytes public-key))))
+                              public-keys))
+         (throw (ex-info "Attestations require composite validator keys" {:peer-id peer-id})))
        {:sign-vote
         (fn sign-vote [voter payload]
           ;; We hold one private key. Being asked to sign as somebody else is a
@@ -176,31 +142,16 @@
           (when-not (= voter peer-id)
             (throw (ex-info "cannot sign a vote as another validator"
                             {:asked-for voter :we-are peer-id})))
-          (now! (sign/sign private-key (vote-bytes chain voter payload)) "sign"))
+          (sign/sign-sync private-key (vote-bytes chain voter payload)))
 
-        :verify-vote
-        (fn verify-vote [voter payload att]
-          (boolean
-           (when-let [pk (get public-keys voter)]
-             (and (some? att)
-                  (try
-                    (true? (now! (sign/verify pk (vote-bytes chain voter payload) att)
-                                 "verify"))
-                    (catch Throwable _ false))))))})))
+        :verify-vote (voter-verifier chain public-keys)})))
 
 ;; ============================================================
 ;; Commit certificates
 ;; ============================================================
 
 (defn generate-keypair
-  "A fresh Ed25519 keypair for a validator. Returns a channel of
-  `{:public :private}`.
-
-  Re-exported here so that configuring a validator's VOTE key does not require
-  reaching into `urd.consensus.auth`, whose keypairs are for a different job --
-  that one authenticates the peer on the wire, this one signs votes. They may
-  be the same key in a deployment, and separating the two entry points is what
-  leaves that a choice rather than an assumption baked into the imports."
+  "Generate a composite vote keypair, independent of the transport identity."
   []
   (sign/generate-keypair))
 

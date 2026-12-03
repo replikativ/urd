@@ -84,6 +84,19 @@ truthy, so the obvious `(when (<! ...))` accepts every malformed signature —
 and `:sig ""` then authenticates as any peer whose key you hold. Three bytes on
 the wire, no key material, total bypass.
 
+## WSS deployment
+
+Place Nginx in front of Urd's Kabel/http-kit listener. Nginx terminates TLS
+and forwards the WebSocket upgrade over HTTP (HTTP/1.1, `Upgrade` and
+`Connection` headers). Keep the upstream port on a private network or behind
+a host firewall. Set `:bind-address "127.0.0.1"` for same-host Nginx. Check the actual socket binding and container port mapping
+before exposing the proxy.
+
+For hybrid protection on the public hop, verify that the actual client and
+Nginx negotiate TLS 1.3 with `X25519MLKEM768`. This key exchange protects
+session confidentiality. Urd's signed votes authenticate decisions that travel
+through relays or survive in a certificate after the session ends.
+
 ## Vote attestations
 
 Message authentication proves who *sent* a message. It is not enough, because a
@@ -108,12 +121,19 @@ round-robin's is `[height proposal-id]`. Without the height, an attestation
 replays at every later height the same value recurs at — which is reachable,
 because a snapshot id is permitted to be a content hash.
 
-**`attestations` is JVM-only** and throws under ClojureScript. The seam is
-synchronous because it runs inside pure transitions, and ClojureScript has no
-synchronous Ed25519 — Web Crypto is promise-only. Validators run on the JVM;
-what a browser needs is `verify-certificate`, which is asynchronous and
-portable. Making the seam portable needs a synchronous SHA-512 handed to noble,
-an upstream geheimnis change.
+The production vote scheme requires both Ed25519 and ML-DSA-65 through
+RFC 10073. Use fresh keys from `attest/generate-keypair`. A vote public key is
+1,984 bytes and a signature is 3,373 bytes. Votes in the previous Ed25519 format
+are invalid in this protocol version. Vote keys are independent of the
+Ed25519 envelope keys. Tendermint verifies both prevotes and precommits before counting them.
+The signed payload distinguishes the two phases. With vote verification
+configured, catch-up requires a valid commit certificate.
+
+**`attestations` is JVM-only.** Validators verify votes synchronously.
+`verify-certificate` uses the portable asynchronous API. JavaScript clients
+use Web Crypto ML-DSA-65 with signature context support or inject Noble's
+`ml_dsa65` via Geheimnis's `set-ml-dsa-implementation!`. Both signatures
+remain required with either provider.
 
 ## Commit certificates
 

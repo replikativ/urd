@@ -23,7 +23,7 @@
         ;; Portable Ed25519 for the verification edge. Channel-returning on
         ;; both platforms because Web Crypto is promise-based, which is exactly
         ;; why verification lives outside the pure state machine.
-        org.replikativ/geheimnis {:mvn/version "0.2.42"}
+        org.replikativ/geheimnis {:mvn/version "0.2.43"}
 
         ;; P2P networking.
         ;;

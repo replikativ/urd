@@ -31,8 +31,8 @@ compiled and never invoked node.
 
 The `sign-vote`/`verify-vote` seam is **synchronous**, because it runs inside
 pure state-machine transitions that cannot await anything. ClojureScript has no
-synchronous Ed25519: Web Crypto is promise-only, and the `@noble/ed25519`
-fallback is used through `verifyAsync`.
+synchronous composite signature API. JVM validators have that API through
+Geheimnis. JavaScript clients use asynchronous Web Crypto.
 
 So it refuses to build under cljs rather than quietly returning something
 weaker. Validators run on the JVM; what a browser or Node client actually needs

@@ -7,12 +7,9 @@ published standard rather than urd-specific code:
 | step | standard | Python | Rust | JS |
 |---|---|---|---|---|
 | encode | RFC 8949 canonical CBOR | `cbor2` | `ciborium` / `serde_cbor` | `cbor-x` |
-| sign | Ed25519 (RFC 8032) | `cryptography`, `PyNaCl` | `ed25519-dalek` | `@noble/ed25519` |
+| sign envelopes | Ed25519 (RFC 8032) | `cryptography`, `PyNaCl` | `ed25519-dalek` | `@noble/ed25519` |
 
-There is no urd-specific hash, no pre-hash step, and nothing to port. This was
-not true before — signatures used to cover `hasch/edn-hash`, a Clojure-specific
-walk over Clojure's value model, and a client had to reimplement it correctly
-before it could sign anything at all.
+Votes use RFC 10073 composite signatures over the canonical CBOR encoding.
 
 ## Talking to a peer over a WebSocket
 
@@ -39,16 +36,17 @@ signed envelope shape.
 
 The other direction: proving to yourself that a height was decided, without
 running a validator. `verify_certificate.py` is that check in one screen, and
-`certificate.json` is a real certificate urd produced.
+`certificate.json` is a Python-generated fixture also checked by Urd on the JVM and Node.
 
 ```
+python3 -m pip install 'cryptography>=47' cbor2
 python3 doc/interop/verify_certificate.py doc/interop/certificate.json
 ```
 
 A vote attestation covers
 
 ```clojure
-{:kind :urd/vote :chain "urd-testnet-1" :voter :v1 :payload [12 "block-12"]}
+{:kind :urd/vote-v2 :chain "urd-testnet-1" :voter :v1 :payload [12 "block-12"]}
 ```
 
 `:payload` is algorithm-defined and opaque to the signature layer: round-robin

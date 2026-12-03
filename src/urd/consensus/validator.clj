@@ -53,7 +53,7 @@
      :kabel
      (if-let [port (:port config)]
         ;; Server mode
-       (let [server (<?- (kabel/create-kabel-server S peer-id port))]
+       (let [server (<?- (kabel/create-kabel-server S peer-id port (select-keys config [:bind-address])))]
                  ;; The topics the NODE declares, not a hardcoded list. A topic
                  ;; the server has not registered never delivers, and it fails
                  ;; silently -- which is why only round-robin worked over kabel
@@ -93,6 +93,7 @@
 
     For :kabel:
       :port - Port to listen on (server mode)
+      :bind-address - Optional listener address, e.g. 127.0.0.1 behind Nginx
       OR
       :connect-to - URL to connect to (client mode)
 

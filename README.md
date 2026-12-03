@@ -46,7 +46,7 @@ arithmetic. Each algorithm has its own deployment assumptions.
 - **Snowman**, **SCP** and **Bullshark** are reference implementations for
   protocol experiments and simulation.
 
-Cryptography is real. `urd.consensus.auth` is Ed25519 over canonical CBOR and
+Vote attestations require RFC 10073 ML-DSA-65 + Ed25519. `urd.consensus.auth` is Ed25519 over canonical CBOR and
 the runtime verifies every inbound message; `:auth` is a required argument, and
 opting out means typing `:none`. The toy attestation schemes in each algorithm
 are labelled NOT CRYPTOGRAPHY in capitals, and `urd.consensus.attest` is the
@@ -151,7 +151,7 @@ API documentation is on [cljdoc](https://cljdoc.org/d/org.replikativ/urd).
 
 ## Testing
 
-Use a current Node.js LTS release for the portable tests. The test runner
+Use Node.js 24.8 or later for the portable tests. The test runner
 loads Konserve's ES modules through Node's `require()`.
 
 ```bash

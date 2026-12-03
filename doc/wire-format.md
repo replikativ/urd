@@ -8,7 +8,7 @@ transport   a plain WebSocket
 framing     4-byte big-endian codec id, then the payload   (kabel.binary)
 codec       14 = CBOR                                       (kabel.binary.table)
 keywords    CBOR tag 39 around the printed form, colon included
-signing     Ed25519 (RFC 8032) over the canonical encoding
+signing     Ed25519 for envelopes; RFC 10073 ML-DSA-65 + Ed25519 for votes
 ```
 
 In Python, the whole of signing is:
@@ -36,7 +36,7 @@ anyone would write a client in.
    iterate in hash order, and while that is stable for the same contents on one
    platform, it is not a promise the two platforms make each other. Sorting
    removes the question.
-2. **Ed25519 signs arbitrary-length messages**, so nothing needs pre-hashing.
+2. **Envelope Ed25519 signs the encoded bytes directly.** Vote pre-hashing and framing follow RFC 10073.
    The bytes *are* the message.
 3. **Keywords are CBOR tag 39** — a registered tag, not a boring extension.
    `:chain` is `39(":chain")`, colon included. kabel's own wire already uses it.
@@ -64,7 +64,7 @@ older ones — **if your signatures verify nowhere, check this first.**
 **A vote**, from `urd.consensus.attest/vote-bytes`:
 
 ```clojure
-{:kind :urd/vote :chain c :voter v :payload p}
+{:kind :urd/vote-v2 :chain c :voter v :payload p}
 ```
 
 `:kind` is a discriminator. The two key sets are already disjoint so their
