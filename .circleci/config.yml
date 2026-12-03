@@ -137,6 +137,9 @@ jobs:
           name: Download dependencies
           command: clojure -P -M:cljs-test
       - run:
+          name: Install JavaScript dependencies
+          command: npm ci
+      - run:
           name: Build the portable tests for Node
           command: clojure -M:cljs-test
       - run:

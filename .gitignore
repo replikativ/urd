@@ -11,6 +11,8 @@
 
 # Testing
 .cljs_node_repl/
+.shadow-cljs/
+node_modules/
 out/
 target/
 

@@ -151,10 +151,13 @@ API documentation is on [cljdoc](https://cljdoc.org/d/org.replikativ/urd).
 
 ## Testing
 
+Use a current Node.js LTS release for the portable tests. The test runner
+loads Konserve's ES modules through Node's `require()`.
+
 ```bash
 clj -M:test                              # JVM unit and property tests
 clj -M:integration                       # real sockets, real handshakes
-clj -M:cljs-test && node target/cljs-test.js   # portable tests under Node
+npm ci && clj -M:cljs-test && node target/cljs-test.js   # portable tests under Node
 clj -M:storage-sim                       # konserve's crash simulator
 clj -M:proofs                            # theorems and implementation correspondence
 bin/test-all                             # all of the above, sequentially

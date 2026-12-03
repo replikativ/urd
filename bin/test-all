@@ -47,7 +47,7 @@ run() {
 
 run "unit + property (:test)"      clojure -M:test
 run "integration (:integration)"   clojure -M:integration
-run "clojurescript (:cljs-test)"   bash -c 'clojure -M:cljs-test && node target/cljs-test.js'
+run "clojurescript (:cljs-test)"   bash -c 'npm ci && clojure -M:cljs-test && node target/cljs-test.js'
 
 # The machine-checked theorems, AND the differential check that the shipped
 # copies still match the verified definitions.

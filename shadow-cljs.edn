@@ -1,0 +1,4 @@
+{:deps true
+ :builds {:cljs-test {:target :node-script
+                      :main urd.cljs-test-runner/-main
+                      :output-to "target/cljs-test.js"}}}
