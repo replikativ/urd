@@ -375,15 +375,15 @@
   behaviour."
   [t]
   (letfn [(go [n]
-              (case (:kind n)
-                :unary (cond-> {:unary [(:decided-prefix n) (:common-prefix n)]
-                                :confidence (:confidence (:snow n))
-                                :finalized? (:finalized? (:snow n))}
-                         (:child n) (assoc :child (go (:child n))))
-                :binary (cond-> {:binary (:bit n)
-                                 :confidence (:confidence (:snow n))
-                                 :prefers (:preference (:snow n))
-                                 :finalized? (:finalized? (:snow n))}
-                          (some some? (:children n))
-                          (assoc :children (mapv #(some-> % go) (:children n))))))]
+            (case (:kind n)
+              :unary (cond-> {:unary [(:decided-prefix n) (:common-prefix n)]
+                              :confidence (:confidence (:snow n))
+                              :finalized? (:finalized? (:snow n))}
+                       (:child n) (assoc :child (go (:child n))))
+              :binary (cond-> {:binary (:bit n)
+                               :confidence (:confidence (:snow n))
+                               :prefers (:preference (:snow n))
+                               :finalized? (:finalized? (:snow n))}
+                        (some some? (:children n))
+                        (assoc :children (mapv #(some-> % go) (:children n))))))]
     (go (:node t))))

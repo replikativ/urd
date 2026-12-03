@@ -1,0 +1,7 @@
+{
+  "name": "urd",
+  "private": true,
+  "devDependencies": {
+    "@replikativ/zstd": "0.1.3"
+  }
+}
