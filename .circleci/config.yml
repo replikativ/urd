@@ -137,6 +137,17 @@ jobs:
           name: Download dependencies
           command: clojure -P -M:cljs-test
       - run:
+          name: Install Node 24 for composite signature tests
+          command: |
+            node_dist=node-v24.15.0-linux-x64
+            node_url=https://nodejs.org/dist/v24.15.0
+            cd /tmp
+            curl -fsSLO "$node_url/$node_dist.tar.gz"
+            curl -fsSLO "$node_url/SHASUMS256.txt"
+            grep "  $node_dist.tar.gz$" SHASUMS256.txt | sha256sum --check -
+            tar -xzf "$node_dist.tar.gz"
+            echo 'export PATH="/tmp/node-v24.15.0-linux-x64/bin:$PATH"' >> "$BASH_ENV"
+      - run:
           name: Install JavaScript dependencies
           command: npm ci
       - run:

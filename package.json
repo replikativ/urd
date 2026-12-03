@@ -2,6 +2,7 @@
   "name": "urd",
   "private": true,
   "devDependencies": {
+    "@noble/post-quantum": "0.7.1",
     "@replikativ/zstd": "0.1.3"
   }
 }

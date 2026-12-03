@@ -1202,6 +1202,35 @@
              :node-config (zipmap peers (repeat (cert-cfg {})))
              :config {:value-fn value-fn}}))
 
+(deftest authenticated-envelopes-need-vote-attestations
+  (let [proposal {:id :x}
+        st (assoc-in (merge (st0) (cert-cfg {}))
+                     [:proposals 0 :a] (pp :a 0 proposal -1))
+        sign (:sign-vote atts)
+        valid-precommit (fn [voter] (assoc (pc voter 0 :x) :att (sign voter [0 0 :x])))
+        two-votes (reduce #'tm/record-message st (map valid-precommit [:b :c]))
+        bad-precommit (assoc (pc :d 0 :x) :att (sign :d [:urd/tendermint-prevote 0 0 :x]))
+        delivered (fn [state msg]
+                    (:state (node/step (tm/make) state
+                                       (node/message-received (:from msg) msg #{(:from msg)}))))
+        with-bad-vote (delivered two-votes bad-precommit)
+        valid-prevote (assoc (pv :d 0 nil) :att (sign :d [:urd/tendermint-prevote 0 0 nil]))]
+    (is (nil? (get-in with-bad-vote [:precommits 0 :d])))
+    (is (nil? (tm/decided with-bad-vote 0)))
+    (is (= proposal (tm/decided (delivered with-bad-vote (valid-precommit :d)) 0)))
+    (is (nil? (get-in (delivered st (pv :d 0 nil)) [:prevotes 0 :d])))
+    (is (= valid-prevote (get-in (delivered st valid-prevote) [:prevotes 0 :d])))))
+
+(deftest a-verifying-node-requires-a-certificate-for-catchup
+  (let [st (merge (st0) (cert-cfg {}))
+        claim (fn [from] {:type :catchup :from from :height 0 :decision {:id :x}})
+        caught-up (reduce (fn [state from]
+                            (:state (node/step (tm/make) state
+                                               (node/message-received from (claim from) #{from}))))
+                          st [:b :c :d])]
+    (is (nil? (tm/decided caught-up 0)))
+    (is (empty? (:catchup-claims caught-up)))))
+
 (deftest a-decision-assembles-a-certificate-of-its-own-precommits
   (testing "the evidence a peer can relay. `corroborated?` exists precisely
             because our ingest authenticates the SENDER and nothing else, so a
@@ -1290,6 +1319,13 @@
       (is (false? (tm/valid-certificate? st nil h vid)) "nor does nothing")
       (is (false? (tm/valid-certificate? st {:height h :value-id vid} h vid))
           "nor a certificate with no votes at all"))))
+
+(deftest requires-a-complete-attestation-scheme
+  (doseq [callbacks [(select-keys atts [:sign-vote])
+                     (select-keys atts [:verify-vote])
+                     (assoc atts :verify-vote false)]]
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"Configure both"
+                          (node/init (tm/make) (merge node-cfg callbacks))))))
 
 (deftest without-a-scheme-nothing-changes
   (testing "certificates are opt-in. A caller that configures no signing scheme
@@ -1692,7 +1728,7 @@
                                        (certified (:id valid-value))))))
     (is (= valid-value (get-in (decide-on st :b valid-value (certified (:id valid-value)))
                                [:decisions 0])))
-    (let [st (assoc st :valid-fn (constantly true))
+    (let [st (-> st (dissoc :sign-vote :verify-vote) (assoc :valid-fn (constantly true)))
           one (decide-on st :b valid-value nil)
           two (decide-on one :c (assoc valid-value :data :b) nil)]
       (is (empty? (:decisions two)))

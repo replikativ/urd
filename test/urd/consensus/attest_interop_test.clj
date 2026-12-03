@@ -49,8 +49,8 @@
     (is (= 12 height))
     (is (= 3 (count votes)))
     (is (= 3 (count validators)))
-    (is (every? #(= 64 (count %)) (vals votes)) "64-byte Ed25519 signatures")
-    (is (every? #(= 32 (count %)) (vals validators)) "32-byte public keys")))
+    (is (every? #(= 3373 (count %)) (vals votes)) "3373-byte composite signatures")
+    (is (every? #(= 1984 (count %)) (vals validators)) "1984-byte composite public keys")))
 
 (deftest the-certificate-python-verifies-also-verifies-here
   (let [cert (attest/certificate {:chain chain :payload payload :votes votes})

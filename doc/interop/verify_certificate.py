@@ -6,14 +6,15 @@ a wallet, an indexer, another chain -- holds only the validator set and wants to
 know whether height H was really decided. That check is this file, and it needs
 no Clojure, no urd, and no network.
 
-    pip install cbor2 cryptography
+    pip install cbor2 'cryptography>=47'
     python3 doc/interop/verify_certificate.py doc/interop/certificate.json
 
-`certificate.json` was produced by urd (see `urd.consensus.attest-interop-test`,
+`certificate.json` uses this verifier’s encoding and Python-generated keys (see `urd.consensus.attest-interop-test`,
 which verifies the same fixture from the other side).
 """
-import cbor2, json, sys
+import cbor2, hashlib, json, sys
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PublicKey
 from cryptography.exceptions import InvalidSignature
 
 
@@ -30,11 +31,18 @@ def vote_bytes(chain, voter, payload):
     disagrees whenever a map mixes key lengths. If nothing you sign verifies,
     check that first.
     """
-    return cbor2.dumps({kw(":kind"):    kw(":urd/vote"),
+    return cbor2.dumps({kw(":kind"):    kw(":urd/vote-v2"),
                         kw(":chain"):   chain,
                         kw(":voter"):   kw(":" + voter),
                         kw(":payload"): payload},
                        canonical=True)
+
+
+LABEL = b"COMPSIG-MLDSA65-Ed25519-SHA512"
+
+
+def signature_input(message):
+    return b"CompositeAlgorithmSignatures2025" + LABEL + b"\0" + hashlib.sha512(message).digest()
 
 
 def verify_certificate(chain, payload, votes, validators):
@@ -46,12 +54,14 @@ def verify_certificate(chain, payload, votes, validators):
     good = set()
     for voter, sig in votes.items():
         pk = validators.get(voter)
-        if pk is None:
+        if pk is None or len(pk) != 1984 or len(sig) != 3373:
             continue
         try:
-            Ed25519PublicKey.from_public_bytes(pk).verify(sig, vote_bytes(chain, voter, payload))
+            data = signature_input(vote_bytes(chain, voter, payload))
+            Ed25519PublicKey.from_public_bytes(pk[1952:]).verify(sig[3309:], data)
+            MLDSA65PublicKey.from_public_bytes(pk[:1952]).verify(sig[:3309], data, LABEL)
             good.add(voter)
-        except InvalidSignature:
+        except (InvalidSignature, ValueError):
             pass
     return good
 

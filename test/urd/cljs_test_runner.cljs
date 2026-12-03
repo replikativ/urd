@@ -14,6 +14,7 @@
             [urd.consensus.sim-portability-test]
             [urd.consensus.substrate-portability-test]
             [urd.konserve-checkpoint-test]
+            [urd.hybrid-certificate-test]
             [urd.auth-probe]
             [urd.wire-test]))
 
@@ -44,6 +45,7 @@
                ;; falsifiable was not touching the half that was false.
                'urd.consensus.substrate-portability-test
                'urd.konserve-checkpoint-test
+               'urd.hybrid-certificate-test
                'urd.auth-probe
                ;; The signing bytes, pinned to a literal produced by Python.
                ;; This is the ONE test whose value comes entirely from running
